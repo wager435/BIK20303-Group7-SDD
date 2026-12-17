@@ -8,25 +8,25 @@ Faculty of Computer Science and Information Technology (FSKTM), UTHM
 
 ---
 
-## 📌 Project Status
+## Project Status
 
-**Current status:** `[PLACEHOLDER: e.g. SDD complete, PDL modules in progress]`
+**Current status:** `Review in progress`
 **Last updated:** `17/12/2026`
 
 ---
 
-## 👥 Team
+## Team
 
-| Name | Matric No. | GitHub | PDL Module / Branch |
+| Name | Matric No. | GitHub | PDL Module |
 |---|---|---|---|
-| Aideed Iqmal bin Ismail | CI250014 | `@[PLACEHOLDER]` | `[PLACEHOLDER: module]` / `[PLACEHOLDER]-pdl` |
-| Ibrahim bin Bib Azman | CI250095 | `@[PLACEHOLDER]` | `[PLACEHOLDER: module]` / `[PLACEHOLDER]-pdl` |
-| Mohamad Najmi bin Kamis | CI250091 | `@[PLACEHOLDER]` | `[PLACEHOLDER: module]` / `[PLACEHOLDER]-pdl` |
-| Aliff Soufi bin Yahaya | CI250061 | `@[PLACEHOLDER]` | `[PLACEHOLDER: module]` / `[PLACEHOLDER]-pdl` |
+| Aideed Iqmal bin Ismail | CI250014 | `@adydyy` | `Work Order Management` |
+| Ibrahim bin Bib Azman | CI250095 | `@wager435` | `Ticket Management` |
+| Mohamad Najmi bin Kamis | CI250091 | `@Milkyzwayzz` | `Payment & SLA Scoring` |
+| Aliff Soufi bin Yahaya | CI250061 | `@art3mis204` | `Authentication & Resident Verification` |
 
 ---
 
-## 🎯 About the System
+## About the System
 
 e-HostelFix replaces manual complaints and unverified contractor claims with a full audit trail from **complaint → approval → work order → verification → payment**.
 
@@ -49,7 +49,7 @@ e-HostelFix replaces manual complaints and unverified contractor claims with a f
 
 ---
 
-## 📁 Repository Structure
+## Repository Structure
 
 ```
 BIK20303-Group7-SDD/
@@ -62,7 +62,7 @@ BIK20303-Group7-SDD/
 
 ---
 
-## 📖 SDD Contents (IEEE Std 1016, adapted)
+## SDD Contents (IEEE Std 1016, adapted)
 
 | Section | Content |
 |---|---|
@@ -77,7 +77,7 @@ BIK20303-Group7-SDD/
 
 ---
 
-## 🧩 PDL Modules (Phase C)
+## PDL Modules (Phase C)
 
 | Module | Author | Branch | PR |
 |---|---|---|---|
