@@ -80,11 +80,11 @@ BIK20303-Group7-SDD/
 ## PDL Modules (Phase C)
 
 | Module | Author | Branch |
-|---|---|---|---|
-| `Authentication & Resident Verification` | `Aliff` | `aliffs-AuthenticationResidentVerification` |
-| `Ticket Management` | `Ibrahim` | `ibrahim-TicketManagement` |
-| `Work Order Management` | `Aideed` | `Aideed-WorkOrderManagement` |
-| `Payment & SLA Scoring` | `Najmi` | `Najmi-Payment-pdl` |
+|---|---|---|
+| `Authentication & Resident Verification` | Aliff | `aliffs-AuthenticationResidentVerification` |
+| `Ticket Management` | Ibrahim | `ibrahim-TicketManagement` |
+| `Work Order Management` | Aideed | `Aideed-WorkOrderManagement` |
+| `Payment & SLA Scoring` | Najmi | `Najmi-Payment-pdl` |
 
 ---
 
