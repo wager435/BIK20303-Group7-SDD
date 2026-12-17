@@ -737,5 +737,148 @@ END PROCEDURE
 | MEDIUM_THRESHOLD | 4 | applyTriageRules |
 
 ---
+## 5.5 Work Order Management (PDL) — Aideed Iqmal (CI250014)
+
+**Module:** Work Order Management | **Branch:** `aideed-pdl`
+
+### 5.5.1 assignContractor(ticketID, contractorID, adminID, scheduledAt)
+**Input:** ticketID, contractorID, adminID, scheduledAt  **Output:** workOrderID or error
+
+```
+PROCEDURE assignContractor(ticketID, contractorID, adminID, scheduledAt)
+  SET ticket = Repository.getTicket(ticketID)
+  IF ticket IS NULL OR ticket.status <> "Approved" THEN
+    RETURN ERROR("Ticket is not approved")
+  END IF
+  IF Contract.checkValidity(contractorID, CURRENT_DATE) = FALSE THEN
+    RETURN ERROR("Contractor has no valid contract")
+  END IF
+  SET workOrderID = WorkOrder.createWorkOrder(ticketID)
+  SET workOrder = Repository.getWorkOrder(workOrderID)
+  SET workOrder.contractorID = contractorID
+  SET workOrder.assignedBy = adminID
+  SET workOrder.scheduledAt = scheduledAt
+  Repository.update(workOrder)
+  CALL TicketService.updateStatus(ticketID, "Assigned")
+  NotificationService.notify(contractorID, "JOB_ASSIGNED", workOrderID)
+  RETURN workOrderID
+END PROCEDURE
+```
+
+### 5.5.2 acceptJob(reference, contractorID, agreesToRates)
+**Input:** reference (workOrderID or ticketID), contractorID, agreesToRates  **Output:** workOrderID or error
+
+```
+PROCEDURE acceptJob(reference, contractorID, agreesToRates)
+  IF agreesToRates = FALSE THEN
+    RETURN ERROR("The rate schedule must be accepted")
+  END IF
+  IF Contract.checkValidity(contractorID, CURRENT_DATE) = FALSE THEN
+    RETURN ERROR("Contractor has no valid contract")
+  END IF
+  BEGIN ATOMIC                      // stops two contractors taking the same job
+    IF reference IS A workOrderID THEN
+      SET workOrder = Repository.getWorkOrder(reference)
+      IF workOrder.contractorID <> contractorID OR workOrder.status <> "Assigned" THEN
+        RETURN ERROR("Job is not available")
+      END IF
+    ELSE                            // open job list
+      SET ticket = Repository.getTicket(reference)
+      IF ticket.status <> "Approved" THEN
+        RETURN ERROR("Job is no longer available")
+      END IF
+      SET workOrder = Repository.getWorkOrder(WorkOrder.createWorkOrder(reference))
+      CALL TicketService.updateStatus(reference, "Assigned")
+    END IF
+    SET workOrder.contractorID = contractorID
+    SET workOrder.status = "In Progress"
+    Repository.update(workOrder)
+    CALL TicketService.updateStatus(workOrder.ticketID, "In Progress")
+  END ATOMIC
+  RETURN workOrder.workOrderID
+END PROCEDURE
+```
+
+### 5.5.3 submitCompletion(workOrderID, contractorID, photo, items, proofs)
+**Input:** workOrderID, contractorID, photo, items, proofs  **Output:** "Resolved" or error
+
+```
+PROCEDURE submitCompletion(workOrderID, contractorID, photo, items, proofs)
+  SET workOrder = Repository.getWorkOrder(workOrderID)
+  IF workOrder.contractorID <> contractorID THEN
+    RETURN ERROR("Not your job")
+  END IF
+  IF workOrder.status = "Rework" THEN
+    SET workOrder.status = "In Progress"
+    Repository.update(workOrder)
+  END IF
+  IF workOrder.status <> "In Progress" THEN
+    RETURN ERROR("Job is not in progress")
+  END IF
+  IF photo IS NULL OR items IS EMPTY THEN
+    RETURN ERROR("After-repair photo and at least one work item are required")
+  END IF
+  FOR EACH item IN items
+    IF RateSchedule.getRate(item.itemCode) IS NULL OR item.quantity <= 0 THEN
+      RETURN ERROR("Invalid work item: " + item.itemCode)
+    END IF
+  END FOR
+  FOR EACH item IN items
+    CALL WorkItemLine.addLine(workOrderID, item.itemCode, item.quantity)
+  END FOR
+  FOR EACH proof IN proofs
+    IF proof.photo IS NULL OR proof.amount <= 0 THEN
+      RETURN ERROR("Invalid proof of purchase")
+    END IF
+    CALL ProofOfPurchase.uploadProof(workOrderID, proof.photo, proof.amount)  // status = "Pending"
+  END FOR
+  SET workOrder.afterPhoto = SAVE_FILE(photo)
+  SET workOrder.completedAt = CURRENT_DATETIME
+  SET workOrder.status = "Resolved"
+  Repository.update(workOrder)
+  CALL TicketService.updateStatus(workOrder.ticketID, "Resolved")
+  NotificationService.notify(ADMIN, "READY_FOR_VERIFICATION", workOrderID)
+  RETURN "Resolved"
+END PROCEDURE
+```
+
+### 5.5.4 verifyWork(workOrderID, adminID, decision, remarks)
+**Input:** workOrderID, adminID, decision ("Verified" or "Rework"), remarks  **Output:** new status or error
+
+```
+PROCEDURE verifyWork(workOrderID, adminID, decision, remarks)
+  SET workOrder = Repository.getWorkOrder(workOrderID)
+  IF workOrder.status <> "Resolved" THEN
+    RETURN ERROR("Work order is not waiting for verification")
+  END IF
+  IF decision = "Verified" THEN
+    FOR EACH proof IN Repository.getProofs(workOrderID)
+      IF proof.checkStatus <> "Valid" THEN
+        RETURN ERROR("All proofs of purchase must be checked and valid")
+      END IF
+    END FOR
+    SET workOrder.status = "Verified"
+    SET workOrder.verifiedBy = adminID
+    Repository.update(workOrder)
+    CALL TicketService.updateStatus(workOrder.ticketID, "Verified")
+    CALL PaymentService.calculatePayment(workOrderID)
+    CALL ScoringService.calculateScore(workOrderID)
+    CALL PaymentService.processPayment(workOrderID)
+  ELSE IF decision = "Rework" THEN
+    IF remarks IS EMPTY THEN
+      RETURN ERROR("Remarks are required for rework")
+    END IF
+    SET workOrder.remarks = remarks
+    SET workOrder.reworkCount = workOrder.reworkCount + 1
+    SET workOrder.status = "Rework"
+    Repository.update(workOrder)
+    CALL TicketService.updateStatus(workOrder.ticketID, "Rework")
+    NotificationService.notify(workOrder.contractorID, "REWORK_REQUESTED", workOrderID)
+  ELSE
+    RETURN ERROR("Invalid decision")
+  END IF
+  RETURN workOrder.status
+END PROCEDURE
+```
 
 **End of Ticket Management PDL (Subsystem 2.0).**
