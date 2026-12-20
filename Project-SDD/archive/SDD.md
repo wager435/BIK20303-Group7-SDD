@@ -1,5 +1,4 @@
 # Software Design Document (SDD)
-
 ## Smart Hostel Maintenance & Work Order Ticketing System: e-HostelFix
 
 ---
@@ -737,11 +736,154 @@ END PROCEDURE
 | HIGH_THRESHOLD | 8 | applyTriageRules |
 | MEDIUM_THRESHOLD | 4 | applyTriageRules |
 
+---
+## 5.5 Work Order Management (PDL) — Aideed Iqmal (CI250014)
+
+**Module:** Work Order Management | **Branch:** `aideed-pdl`
+
+### 5.5.1 assignContractor(ticketID, contractorID, adminID, scheduledAt)
+**Input:** ticketID, contractorID, adminID, scheduledAt  **Output:** workOrderID or error
+
+```
+PROCEDURE assignContractor(ticketID, contractorID, adminID, scheduledAt)
+  SET ticket = Repository.getTicket(ticketID)
+  IF ticket IS NULL OR ticket.status <> "Approved" THEN
+    RETURN ERROR("Ticket is not approved")
+  END IF
+  IF Contract.checkValidity(contractorID, CURRENT_DATE) = FALSE THEN
+    RETURN ERROR("Contractor has no valid contract")
+  END IF
+  SET workOrderID = WorkOrder.createWorkOrder(ticketID)
+  SET workOrder = Repository.getWorkOrder(workOrderID)
+  SET workOrder.contractorID = contractorID
+  SET workOrder.assignedBy = adminID
+  SET workOrder.scheduledAt = scheduledAt
+  Repository.update(workOrder)
+  CALL TicketService.updateStatus(ticketID, "Assigned")
+  NotificationService.notify(contractorID, "JOB_ASSIGNED", workOrderID)
+  RETURN workOrderID
+END PROCEDURE
+```
+
+### 5.5.2 acceptJob(reference, contractorID, agreesToRates)
+**Input:** reference (workOrderID or ticketID), contractorID, agreesToRates  **Output:** workOrderID or error
+
+```
+PROCEDURE acceptJob(reference, contractorID, agreesToRates)
+  IF agreesToRates = FALSE THEN
+    RETURN ERROR("The rate schedule must be accepted")
+  END IF
+  IF Contract.checkValidity(contractorID, CURRENT_DATE) = FALSE THEN
+    RETURN ERROR("Contractor has no valid contract")
+  END IF
+  BEGIN ATOMIC                      // stops two contractors taking the same job
+    IF reference IS A workOrderID THEN
+      SET workOrder = Repository.getWorkOrder(reference)
+      IF workOrder.contractorID <> contractorID OR workOrder.status <> "Assigned" THEN
+        RETURN ERROR("Job is not available")
+      END IF
+    ELSE                            // open job list
+      SET ticket = Repository.getTicket(reference)
+      IF ticket.status <> "Approved" THEN
+        RETURN ERROR("Job is no longer available")
+      END IF
+      SET workOrder = Repository.getWorkOrder(WorkOrder.createWorkOrder(reference))
+      CALL TicketService.updateStatus(reference, "Assigned")
+    END IF
+    SET workOrder.contractorID = contractorID
+    SET workOrder.status = "In Progress"
+    Repository.update(workOrder)
+    CALL TicketService.updateStatus(workOrder.ticketID, "In Progress")
+  END ATOMIC
+  RETURN workOrder.workOrderID
+END PROCEDURE
+```
+
+### 5.5.3 submitCompletion(workOrderID, contractorID, photo, items, proofs)
+**Input:** workOrderID, contractorID, photo, items, proofs  **Output:** "Resolved" or error
+
+```
+PROCEDURE submitCompletion(workOrderID, contractorID, photo, items, proofs)
+  SET workOrder = Repository.getWorkOrder(workOrderID)
+  IF workOrder.contractorID <> contractorID THEN
+    RETURN ERROR("Not your job")
+  END IF
+  IF workOrder.status = "Rework" THEN
+    SET workOrder.status = "In Progress"
+    Repository.update(workOrder)
+  END IF
+  IF workOrder.status <> "In Progress" THEN
+    RETURN ERROR("Job is not in progress")
+  END IF
+  IF photo IS NULL OR items IS EMPTY THEN
+    RETURN ERROR("After-repair photo and at least one work item are required")
+  END IF
+  FOR EACH item IN items
+    IF RateSchedule.getRate(item.itemCode) IS NULL OR item.quantity <= 0 THEN
+      RETURN ERROR("Invalid work item: " + item.itemCode)
+    END IF
+  END FOR
+  FOR EACH item IN items
+    CALL WorkItemLine.addLine(workOrderID, item.itemCode, item.quantity)
+  END FOR
+  FOR EACH proof IN proofs
+    IF proof.photo IS NULL OR proof.amount <= 0 THEN
+      RETURN ERROR("Invalid proof of purchase")
+    END IF
+    CALL ProofOfPurchase.uploadProof(workOrderID, proof.photo, proof.amount)  // status = "Pending"
+  END FOR
+  SET workOrder.afterPhoto = SAVE_FILE(photo)
+  SET workOrder.completedAt = CURRENT_DATETIME
+  SET workOrder.status = "Resolved"
+  Repository.update(workOrder)
+  CALL TicketService.updateStatus(workOrder.ticketID, "Resolved")
+  NotificationService.notify(ADMIN, "READY_FOR_VERIFICATION", workOrderID)
+  RETURN "Resolved"
+END PROCEDURE
+```
+
+### 5.5.4 verifyWork(workOrderID, adminID, decision, remarks)
+**Input:** workOrderID, adminID, decision ("Verified" or "Rework"), remarks  **Output:** new status or error
+
+```
+PROCEDURE verifyWork(workOrderID, adminID, decision, remarks)
+  SET workOrder = Repository.getWorkOrder(workOrderID)
+  IF workOrder.status <> "Resolved" THEN
+    RETURN ERROR("Work order is not waiting for verification")
+  END IF
+  IF decision = "Verified" THEN
+    FOR EACH proof IN Repository.getProofs(workOrderID)
+      IF proof.checkStatus <> "Valid" THEN
+        RETURN ERROR("All proofs of purchase must be checked and valid")
+      END IF
+    END FOR
+    SET workOrder.status = "Verified"
+    SET workOrder.verifiedBy = adminID
+    Repository.update(workOrder)
+    CALL TicketService.updateStatus(workOrder.ticketID, "Verified")
+    CALL PaymentService.calculatePayment(workOrderID)
+    CALL ScoringService.calculateScore(workOrderID)
+    CALL PaymentService.processPayment(workOrderID)
+  ELSE IF decision = "Rework" THEN
+    IF remarks IS EMPTY THEN
+      RETURN ERROR("Remarks are required for rework")
+    END IF
+    SET workOrder.remarks = remarks
+    SET workOrder.reworkCount = workOrder.reworkCount + 1
+    SET workOrder.status = "Rework"
+    Repository.update(workOrder)
+    CALL TicketService.updateStatus(workOrder.ticketID, "Rework")
+    NotificationService.notify(workOrder.contractorID, "REWORK_REQUESTED", workOrderID)
+  ELSE
+    RETURN ERROR("Invalid decision")
+  END IF
+  RETURN workOrder.status
+END PROCEDURE
+```
+
 **End of Ticket Management PDL (Subsystem 2.0).**
 
----
-
-## 5.7 Payment & SLA Scoring (PDL)
+## 5.7 Payment & SLA Scoring (PDL) — Najmi (CI250091)
 
 **Subsystem 5.0 (Upgrade 2).** Classes: `PaymentService`, `Payment`, `ScoringService`, `SLAScore`
 
@@ -771,30 +913,20 @@ The payment gateway is a sandbox, so it is called only through `PaymentService` 
 
 ```text
 PROCEDURE PaymentService.calculatePayment(workOrderID)
-
     SET workOrder = Repository.getWorkOrder(workOrderID)
-
     IF workOrder.status <> "Verified" THEN
         RETURN ERROR("Work order is not verified")
     END IF
-
     SET existing = Repository.getPaymentByWorkOrder(workOrderID)
-
     IF existing IS NOT NULL AND existing.paymentStatus = "Paid" THEN
         RETURN ERROR("Already paid")
     END IF
-
-    // Refresh the amount of every work item line
     FOR EACH line IN Repository.getWorkItemLines(workOrderID)
         CALL WorkItemLine.calculateLineAmount(line.lineID)
     END FOR
-
     RETURN CALL Payment.calculateTotal(workOrderID)
-
 END PROCEDURE
 ```
-
----
 
 ### 5.7.2 Payment.calculateTotal(workOrderID)
 
@@ -805,72 +937,50 @@ END PROCEDURE
 
 ```text
 PROCEDURE Payment.calculateTotal(workOrderID)
-
     SET total = 0
-
     FOR EACH line IN Repository.getWorkItemLines(workOrderID)
         SET total = total + line.lineAmount
     END FOR
-
     IF total <= 0 THEN
         RETURN ERROR("Nothing to pay")
     END IF
-
-    // Reuse the existing payment record (e.g. after a failed attempt)
     SET payment = Repository.getPaymentByWorkOrder(workOrderID)
-
     IF payment IS NULL THEN
         SET payment = NEW Payment(workOrderID)
     END IF
-
     SET payment.totalAmount = ROUND(total, 2)
     SET payment.paymentStatus = "Pending"
-
     Repository.save(payment)
-
     RETURN payment
-
 END PROCEDURE
 ```
-
----
 
 ### 5.7.3 PaymentService.processPayment(workOrderID)
 
 **Purpose:** Release the payment through the gateway. The admin can call it again to retry a Failed payment.
 
 **Input:** workOrderID  
-**Output:** Payment status
+**Output:** payment status (Paid or Failed) or error message
 
 ```text
 PROCEDURE PaymentService.processPayment(workOrderID)
-
     SET payment = Repository.getPaymentByWorkOrder(workOrderID)
-
     IF payment IS NULL OR payment.paymentStatus = "Paid" THEN
         RETURN ERROR("No payment to process")
     END IF
-
-    // Admin retry of a failed payment
     IF payment.paymentStatus = "Failed" THEN
         CALL Payment.updatePaymentStatus(payment.paymentID, "Pending")
     END IF
-
     SET status = CALL Payment.processPayment(workOrderID)
     SET contractorID = Repository.getWorkOrder(workOrderID).contractorID
-
     IF status = "Paid" THEN
         CALL NotificationService.notify(contractorID, "PAYMENT_ADVICE", payment.totalAmount)
     ELSE
         CALL NotificationService.notify(ADMIN, "PAYMENT_FAILED", workOrderID)
     END IF
-
     RETURN status
-
 END PROCEDURE
 ```
-
----
 
 ### 5.7.4 Payment.processPayment(workOrderID)
 
@@ -881,89 +991,63 @@ END PROCEDURE
 
 ```text
 PROCEDURE Payment.processPayment(workOrderID)
-
     SET payment = Repository.getPaymentByWorkOrder(workOrderID)
     SET contractorID = Repository.getWorkOrder(workOrderID).contractorID
     SET request = (payment.paymentID, payment.totalAmount, contractorID)
-
     TRY
         SET response = PaymentGateway.pay(request) WITH TIMEOUT 30 seconds
     CATCH timeout OR gateway error
         CALL Payment.updatePaymentStatus(payment.paymentID, "Failed")
         RETURN "Failed"
     END TRY
-
     IF response.confirmed = TRUE THEN
         SET payment.gatewayRef = response.reference
         CALL Payment.updatePaymentStatus(payment.paymentID, "Paid")
         RETURN "Paid"
     END IF
-
     CALL Payment.updatePaymentStatus(payment.paymentID, "Failed")
-
     RETURN "Failed"
-
 END PROCEDURE
 ```
 
----
-
 ### 5.7.5 Payment.updatePaymentStatus(paymentID, status)
 
-**Purpose:** Change the payment status along the transitions of Figure 3.11.
+**Purpose:** Change the payment status only along the transitions of the statechart (Figure 3.11).
 
 **Input:** paymentID, status  
 **Output:** TRUE or error message
 
 ```text
 PROCEDURE Payment.updatePaymentStatus(paymentID, status)
-
     SET payment = Repository.getPayment(paymentID)
-
-    // Allowed: Pending -> Paid, Pending -> Failed, Failed -> Pending
-    IF NOT (payment.paymentStatus, status) IN ALLOWED_PAYMENT_TRANSITIONS THEN
+    IF (payment.paymentStatus, status) NOT IN ALLOWED_PAYMENT_TRANSITIONS THEN
         RETURN ERROR("Invalid payment status change")
     END IF
-
     SET payment.paymentStatus = status
-
     IF status = "Paid" THEN
         SET payment.paidAt = CURRENT_DATETIME
     END IF
-
     Repository.update(payment)
-
     RETURN TRUE
-
 END PROCEDURE
 ```
-
----
 
 ### 5.7.6 ScoringService.calculateScore(workOrderID)
 
 **Purpose:** Check that the work order can be scored, then calculate and save the score. It is called after verification and again after student feedback.
 
 **Input:** workOrderID  
-**Output:** SLAScore record
+**Output:** SLAScore record or error message
 
 ```text
 PROCEDURE ScoringService.calculateScore(workOrderID)
-
     SET workOrder = Repository.getWorkOrder(workOrderID)
-
     IF workOrder.status <> "Verified" THEN
         RETURN ERROR("Only verified work orders are scored")
     END IF
-
-    SET score = CALL SLAScore.calculateScore(workOrderID)
-
-    RETURN score
-
+    RETURN CALL SLAScore.calculateScore(workOrderID)
 END PROCEDURE
 ```
-
----
 
 ### 5.7.7 SLAScore.calculateScore(workOrderID)
 
@@ -974,14 +1058,12 @@ END PROCEDURE
 
 ```text
 PROCEDURE SLAScore.calculateScore(workOrderID)
-
     SET workOrder = Repository.getWorkOrder(workOrderID)
     SET ticket = Repository.getTicket(workOrder.ticketID)
 
     // 1. Resolution time against SLA target
     SET hours = CALL WorkOrder.calculateResolutionTime(workOrderID)
     SET target = SLA_TARGET_HOURS[ticket.suggestedPriority]
-
     IF hours <= target THEN
         SET resolutionScore = 100
     ELSE
@@ -990,10 +1072,8 @@ PROCEDURE SLAScore.calculateScore(workOrderID)
 
     // 2. Student rating
     SET feedback = Repository.getFeedbackByTicket(ticket.ticketID)
-
     IF feedback IS NULL THEN
-        // Neutral score until the student rates
-        SET ratingScore = NEUTRAL_RATING_SCORE
+        SET ratingScore = NEUTRAL_RATING_SCORE      // until the student rates
     ELSE
         SET ratingScore = feedback.rating * 20
     END IF
@@ -1003,78 +1083,59 @@ PROCEDURE SLAScore.calculateScore(workOrderID)
 
     // 4. Proof of purchase compliance
     SET proofs = Repository.getProofs(workOrderID)
-
     IF proofs IS EMPTY THEN
         SET complianceScore = 100
     ELSE
-        SET complianceScore = 100 * COUNT(proofs WHERE checkStatus = "Valid") / COUNT(proofs)
+        SET complianceScore = 100 * COUNT(proofs WHERE checkStatus = "Valid")
+                                  / COUNT(proofs)
     END IF
-
-    // Weighted total
     SET totalScore = W_RES * resolutionScore
                    + W_RATING * ratingScore
                    + W_REWORK * reworkScore
                    + W_COMP * complianceScore
-
-    // Update the record if it already exists
     SET record = Repository.getScoreByWorkOrder(workOrderID)
-
     IF record IS NULL THEN
         SET record = NEW SLAScore(workOrder.contractorID, workOrderID)
     END IF
-
     SET record.resolutionScore = resolutionScore
     SET record.ratingScore = ratingScore
     SET record.reworkScore = reworkScore
     SET record.complianceScore = complianceScore
     SET record.totalScore = ROUND(totalScore, 2)
-
     Repository.save(record)
-
     RETURN record
-
 END PROCEDURE
 ```
-
----
 
 ### 5.7.8 SLAScore.getContractorScore(contractorID)
 
 **Purpose:** Return the average score of a contractor over all scored work orders.
 
 **Input:** contractorID  
-**Output:** Average totalScore and number of jobs, or NULL
+**Output:** (average totalScore, number of jobs) or NULL
 
 ```text
 PROCEDURE SLAScore.getContractorScore(contractorID)
-
     SET scores = Repository.getScoresByContractor(contractorID)
-
     IF scores IS EMPTY THEN
         RETURN NULL
     END IF
-
     SET sum = 0
-
     FOR EACH s IN scores
         SET sum = sum + s.totalScore
     END FOR
-
     RETURN (ROUND(sum / COUNT(scores), 2), COUNT(scores))
-
 END PROCEDURE
 ```
 
----
-
 ### Design Parameters Used (from configuration file)
 
-| Parameter | Used by |
-|-----------|---------|
-| ALLOWED_PAYMENT_TRANSITIONS | updatePaymentStatus |
-| SLA_TARGET_HOURS | SLAScore.calculateScore |
-| NEUTRAL_RATING_SCORE | SLAScore.calculateScore |
-| REWORK_PENALTY | SLAScore.calculateScore |
-| W_RES, W_RATING, W_REWORK, W_COMP | SLAScore.calculateScore |
+| Parameter | Value | Used by |
+|-----------|-------|---------|
+| SLA_TARGET_HOURS | High = 24, Medium = 72, Low = 168 | SLAScore.calculateScore |
+| W_RES, W_RATING, W_REWORK, W_COMP | 0.40, 0.25, 0.20, 0.15 (sum = 1.00) | SLAScore.calculateScore |
+| REWORK_PENALTY | 50 points per rework round | SLAScore.calculateScore |
+| NEUTRAL_RATING_SCORE | 70 (used until the student gives a rating) | SLAScore.calculateScore |
+| ALLOWED_PAYMENT_TRANSITIONS | Pending → Paid, Pending → Failed, Failed → Pending | updatePaymentStatus |
 
 **End of Payment & SLA Scoring PDL (Subsystem 5.0).**
