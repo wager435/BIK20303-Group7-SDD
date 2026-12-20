@@ -56,8 +56,8 @@ BIK20303-Group7-SDD/
 ├── README.md          ← You are here
 ├── SDD.md             ← Living SDD + PDL pseudocode for each module
 ├── archive/           ← Original submitted report (PDF)
-│   └── s2-group-7-final-project-report.pdf
-└── [PLACEHOLDER: extra folders, e.g. diagrams/, prototype/]
+   └── s2-group-7-final-project-report.pdf
+
 ```
 
 ---
@@ -79,12 +79,12 @@ BIK20303-Group7-SDD/
 
 ## PDL Modules (Phase C)
 
-| Module | Author | Branch | PR |
-|---|---|---|---|
-| `[PLACEHOLDER: e.g. Authentication & Resident Verification]` | `[PLACEHOLDER]` | `[PLACEHOLDER]-pdl` | `#[PLACEHOLDER]` |
-| `[PLACEHOLDER: e.g. Ticket Management]` | `[PLACEHOLDER]` | `[PLACEHOLDER]-pdl` | `#[PLACEHOLDER]` |
-| `[PLACEHOLDER: e.g. Work Order Management]` | `[PLACEHOLDER]` | `[PLACEHOLDER]-pdl` | `#[PLACEHOLDER]` |
-| `[PLACEHOLDER: e.g. Payment & SLA Scoring]` | `[PLACEHOLDER]` | `[PLACEHOLDER]-pdl` | `#[PLACEHOLDER]` |
+| Module | Author | Branch |
+|---|---|---|
+| `Authentication & Resident Verification` | Aliff | `aliffs-AuthenticationResidentVerification` |
+| `Ticket Management` | Ibrahim | `ibrahim-TicketManagement` |
+| `Work Order Management` | Aideed | `Aideed-WorkOrderManagement` |
+| `Payment & SLA Scoring` | Najmi | `Najmi-Payment-pdl` |
 
 ---
 
@@ -92,8 +92,6 @@ BIK20303-Group7-SDD/
 
 | Resource | Link |
 |---|---|
-| Figma prototype | `[PLACEHOLDER: URL]` |
-| Visual Paradigm diagrams | `[PLACEHOLDER: URL or path]` |
 | Final report (PDF) | [`archive/s2-group-7-final-project-report.pdf`](archive/s2-group-7-final-project-report.pdf) |
 
 ---
