@@ -10,7 +10,7 @@ Faculty of Computer Science and Information Technology (FSKTM), UTHM
 
 ## Project Status
 
-**Current status:** `Review in progress`
+**Current status:** `Review in progress - Ticket Management PDL updated by Ibrahim`
 **Last updated:** `17/12/2026`
 
 ---
